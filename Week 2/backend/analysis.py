@@ -77,8 +77,9 @@ def analyze(article: Article, graph: Network):
         for term in [f.name, *f.aliases]:
             aliases[term.casefold()].add(f.id)
             terms.add((term, roles.get(f.kind, "ORG")))
-        terms.add((f.country, "COUNTRY"))
-        if f.city != f.country:
+        if f.country and f.country != "Undisclosed":
+            terms.add((f.country, "COUNTRY"))
+        if f.city and f.city != f.country:
             terms.add((f.city, "LOCATION"))
     terms.update((s, "REGION") for s in ["Europe", "North America", "Asia", "Southeast Asia"])
     text = article.title if not article.text else article.title.rstrip(".!?") + ". " + article.text

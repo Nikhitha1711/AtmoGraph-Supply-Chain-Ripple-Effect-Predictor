@@ -13,42 +13,48 @@ function currentView() {
   return Object.hasOwn(views, key) ? key : 'overview'
 }
 
-function Sidebar({ view }) {
+function Sidebar({ view, sec }) {
   return <aside><a className="brand" href="#overview"><span className="brand-icon"><Waypoints size={23} /></span>AtmoGraph</a>
     <div className="nav-group"><p className="label">Supply chain</p><nav aria-label="Workspace">
       {Object.entries({ overview: LayoutDashboard, network: Network, lanes: Route, news: Globe2 }).map(([key, Icon]) =>
         <a key={key} href={'#' + key} aria-current={view === key ? 'page' : undefined}>
-          <Icon size={18} />{views[key]}</a>)}
+          <Icon size={18} />{sec && key === 'lanes' ? 'Relationships' : views[key]}</a>)}
     </nav></div>
   </aside>
 }
 
 function Metrics({ graph }) {
+  const sec = graph.source === 'sec'
   const countries = new Set(graph.nodes.map(node => node.country)).size
   const average = graph.edges.length
     ? (graph.edges.reduce((sum, lane) => sum + lane.days, 0) / graph.edges.length).toFixed(1) : '—'
   const metrics = [
     ['Active disruptions', graph.statistics.active_disruptions, ''],
-    ['High-risk facilities', graph.statistics.high_risk_nodes, 'Rule-based severity'],
-    ['Potentially exposed', graph.statistics.exposed_nodes, 'Downstream facilities'],
-    ['Facilities', graph.nodes.length, graph.edges.length + ' lanes across ' + countries + ' countries'],
+    [sec ? 'High-risk organizations' : 'High-risk facilities', graph.statistics.high_risk_nodes, 'Rule-based severity'],
+    ['Potentially exposed', graph.statistics.exposed_nodes, sec ? 'Downstream organizations' : 'Downstream facilities'],
+    sec ? ['Organizations', graph.nodes.length, graph.edges.length + ' disclosed relationships']
+      : ['Facilities', graph.nodes.length, graph.edges.length + ' lanes across ' + countries + ' countries'],
   ]
   return <section className="metrics" aria-label="Network summary">
     {metrics.map(([label, value, note]) => <article className="metric" key={label}>
       <div className="metric-title">{label}</div>
       <strong>{value}</strong>{note && <small>{note}</small>}
     </article>)}
-    {graph.edges.length > 0 && <div className="metrics-foot">Average baseline transit <b>{average} days per lane</b></div>}
+    {sec ? <div className="metrics-foot">Source <a href={graph.dataset_url} target="_blank" rel="noreferrer">SAMPOQ 10-K Supply-Chain Graph · CC BY 4.0</a></div>
+      : graph.edges.length > 0 && <div className="metrics-foot">Average baseline transit <b>{average} days per lane</b></div>}
   </section>
 }
 
 function LaneTable({ graph, lanes, title, overview = false }) {
+  const sec = graph.source === 'sec'
   const byId = new Map(graph.nodes.map(node => [node.id, node.name]))
   return <section className="panel"><header><h2>{title}</h2>
-    {overview && <a href="#lanes">View all lanes</a>}</header>
-    <div className="scroll-table"><table><thead><tr><th>Origin</th><th>Destination</th><th>Transit</th></tr></thead>
+    {overview && <a href="#lanes">{sec ? 'View relationships' : 'View all lanes'}</a>}</header>
+    <div className="scroll-table"><table><thead><tr><th>{sec ? 'Supplier' : 'Origin'}</th><th>{sec ? 'Customer' : 'Destination'}</th><th>{sec ? 'Latest filing' : 'Transit'}</th></tr></thead>
     <tbody>{lanes.map(lane => <tr key={lane.source + '/' + lane.target}>
-      <td>{byId.get(lane.source)}</td><td>{byId.get(lane.target)}</td><td>{lane.days == null ? '—' : lane.days + ' d'}</td></tr>)}</tbody></table></div>
+      <td>{byId.get(lane.source)}</td><td>{byId.get(lane.target)}</td><td>{sec && lane.filings?.[0]
+        ? <a href={lane.filings[0].url} target="_blank" rel="noreferrer">{lane.filings[0].date}</a>
+        : lane.days == null ? '—' : lane.days + ' d'}</td></tr>)}</tbody></table></div>
   </section>
 }
 
@@ -65,7 +71,7 @@ function Details({ graph, facility, onSelect, info }) {
       </select>
       <div className="facility-summary" style={{ '--accent': stages[facility.kind].color }}><span className="node-icon"><Icon size={22}/></span>
         <div><strong>{facility.activity}</strong><small>{facility.kind}</small></div></div>
-      <div className="place"><MapPin size={15}/>{facility.city}, {facility.country}</div>
+      {facility.city && <div className="place"><MapPin size={15}/>{facility.city}, {facility.country}</div>}
       {exposureNames.length > 0 && <p>Potentially exposed through {exposureNames.join(', ')}.</p>}
       {evidence && <div className="facility-evidence">
         <small>{info.disruption_evidence ? 'Disruption evidence' : 'Latest matched report'}</small>
@@ -98,12 +104,14 @@ function RecentAlerts({ reports }) {
 }
 
 function Workspace({ graph, view, selected, onSelect, report }) {
-  const currentId = graph.nodes.some(n=>n.id===selected) ? selected : graph.nodes[0]?.id
+  const sec = graph.source === 'sec'
+  const currentId = graph.nodes.some(n=>n.id===selected) ? selected : graph.focus_id ?? graph.nodes[0]?.id
   const info = useNodeInfo(currentId,graph)
   if (graph.nodes.length === 0) return <div className="notice">The network is empty. Run the seed command in the Week 1 guide, then refresh.</div>
-  const facility = graph.nodes.find(node => node.id === selected) ?? graph.nodes[0]
+  const facility = graph.nodes.find(node => node.id === currentId)
   const lanes = graph.edges.filter(lane => lane.source === facility.id || lane.target === facility.id)
-  if (view === 'lanes') return <LaneTable graph={graph} lanes={graph.edges} title="Lane directory" />
+  const connectedTitle = sec ? 'Connected relationships' : 'Connected lanes'
+  if (view === 'lanes') return <LaneTable graph={graph} lanes={graph.edges} title={sec ? 'Disclosed relationships' : 'Lane directory'} />
   return <>
     {view === 'overview' && <Metrics graph={graph}/>}
     <div className="network-workspace">
@@ -117,12 +125,12 @@ function Workspace({ graph, view, selected, onSelect, report }) {
           <span key={name}><i style={{ background: color }}/>{{normal:'Normal',moderate:'Moderate risk',exposed:'Exposed',disrupted:'Disrupted'}[name]}</span>)}</div>
           <small>Origin <ArrowRight size={13}/> Destination</small></div>
       </section>
-      {view === 'overview' && <LaneTable graph={graph} lanes={lanes} title="Connected lanes" overview />}
+      {view === 'overview' && <LaneTable graph={graph} lanes={lanes} title={connectedTitle} overview />}
       </div>
       <div className="lower">
         {view === 'overview' && <RecentAlerts reports={graph.statistics.recent}/>}
         <Details graph={graph} facility={facility} info={info} onSelect={onSelect}/>
-        {view !== 'overview' && <LaneTable graph={graph} lanes={lanes} title="Connected lanes" overview />}</div>
+        {view !== 'overview' && <LaneTable graph={graph} lanes={lanes} title={connectedTitle} overview />}</div>
     </div>
   </>
 }
@@ -162,10 +170,13 @@ function App() {
     return () => controller.abort()
   }, [attempt])
   useEffect(() => { const timer = setInterval(()=>setAttempt(v=>v+1), 60000); return ()=>clearInterval(timer) }, [])
-  return <div className={'app view-' + view}><Sidebar view={view}/><main>
+  const sec = graph?.source === 'sec'
+  return <div className={'app view-' + view}><Sidebar view={view} sec={sec}/><main>
     <div className="content"><header className="page-header"><div>
-      <h1>{headings[view][0]}</h1>{headings[view][1] && <p className="subtitle">{headings[view][1]}</p>}
-      </div>{graph && <span className="snapshot"><Database size={14}/>{graph.source === 'neo4j' ? 'Neo4j demo data' : 'Local demo data'}</span>}</header>
+      <h1>{sec && view === 'lanes' ? 'Relationships' : headings[view][0]}</h1>
+      {sec && view === 'overview' ? <p className="subtitle">Disclosed supplier and customer relationships</p>
+        : headings[view][1] && <p className="subtitle">{headings[view][1]}</p>}
+      </div>{graph && <span className="snapshot"><Database size={14}/>{sec ? 'SEC 10-K data' : graph.source === 'neo4j' ? 'Neo4j demo data' : 'Local demo data'}</span>}</header>
       {error ? <div className="notice" role="alert">{error} <button onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
         : view === 'news' ? <Suspense fallback={<p>Loading news…</p>}><News refreshKey={attempt} onUpdate={()=>setAttempt(v=>v+1)} onAffected={entry=>{
           setReport(entry)

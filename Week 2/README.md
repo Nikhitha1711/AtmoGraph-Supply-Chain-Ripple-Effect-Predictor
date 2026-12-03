@@ -2,6 +2,8 @@
 
 ## Current milestone — Week 2
 
+You can also explore SEC-disclosed company relationships using the optional [SAMPOQ dataset mode](docs/sec-dataset.md).
+
 The dashboard monitors English disruption news, matches named facilities and shows downstream exposure. The original eight-node fixture and the Week 1 API remain available. The monitoring graph adds Rotterdam and a synthetic demonstration lane. The current source, exact startup commands, review script, measured performance, test results and file inventory are in the [Week 2 progress report](docs/week-2.md).
 
 The setup below records the Week 1 baseline. For Week 2, seed with a schema-capable account and run the monitoring backend with a write-capable application account. The dashboard now reads `/api/graph`. Default sample mode persists news under ignored `backend/.local/`.

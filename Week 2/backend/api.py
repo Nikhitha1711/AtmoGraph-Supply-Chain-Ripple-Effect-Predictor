@@ -31,9 +31,12 @@ def statistics(graph, reports, states, active):
 @router.get("/graph")
 def graph_data(request: Request):
     graph, reports, states, active = snapshot(request)
-    return {"nodes": [dict(n.model_dump(), **states[n.id]) for n in graph.nodes],
+    result = {"nodes": [dict(n.model_dump(), **states[n.id]) for n in graph.nodes],
             "edges": [e.model_dump() for e in graph.edges], "source": request.app.state.source,
             "statistics": statistics(graph, reports, states, active)}
+    if result["source"] == "sec":
+        result.update(dataset_url=graph.dataset_url, focus_id=graph.focus_id)
+    return result
 
 
 @router.get("/statistics")

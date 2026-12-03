@@ -3,6 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,13 +15,18 @@ from .api import poll, router
 from .database import configure, database_name, open_driver, read_network
 from .monitor import Monitor
 from .network import FacilityIdentity, Lane, load_sample
+from .sec_graph import DEFAULT_CSV, load_sec_network
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.source = configure()
     app.state.driver = open_driver() if app.state.source == "neo4j" else None
-    app.state.monitor = Monitor(app.state.driver)
+    graph = None
+    if app.state.source == "sec":
+        path = Path(os.getenv("ATMOGRAPH_SEC_CSV") or DEFAULT_CSV)
+        graph = load_sec_network(path, os.getenv("ATMOGRAPH_SEC_TICKER", "LAC"))
+    app.state.monitor = Monitor(app.state.driver, sec_graph=graph)
     stop = asyncio.Event()
     interval = int(os.getenv("GDELT_INTERVAL_SECONDS", "0"))
     if interval and interval < 60:
@@ -70,4 +76,4 @@ def network():
                 graph = session.execute_read(read_network)
         except (DriverError, Neo4jError):
             raise HTTPException(503, "Aura is unavailable. Check the instance and API configuration.") from None
-    return NetworkResponse(**graph.model_dump(), source=app.state.source)
+    return NetworkResponse(**graph.model_dump(), source="neo4j" if app.state.driver else "sample")

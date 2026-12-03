@@ -16,8 +16,8 @@ def configure() -> str:
         raise ValueError("ATMOGRAPH_ENV_FILE must point to an existing private configuration file")
     load_dotenv(path, interpolate=False)
     source = os.getenv("GRAPH_SOURCE", "sample")
-    if source not in {"sample", "neo4j"}:
-        raise ValueError("GRAPH_SOURCE must be sample or neo4j")
+    if source not in {"sample", "neo4j", "sec"}:
+        raise ValueError("GRAPH_SOURCE must be sample, neo4j or sec")
     return source
 
 
