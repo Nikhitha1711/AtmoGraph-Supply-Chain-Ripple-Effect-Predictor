@@ -83,11 +83,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(c.get("/api/nodes/PORT-RTM").json()["status"],"disrupted")
         self.assertEqual(c.get("/api/nodes/MKT-01").json()["status"],"exposed")
         self.assertEqual(c.get("/api/nodes/MKT-01").json()["disruption_evidence"]["id"], event["id"])
+        path, = c.get("/api/nodes/MKT-01").json()["exposure_paths"]
+        self.assertEqual(path["origin_id"], "PORT-RTM")
+        self.assertEqual([step["target"] for step in path["steps"]],
+                         ["SUP-03", "MFG-02", "HUB-01", "MKT-01"])
         self.assertEqual(c.get("/api/nodes/MKT-01/dependencies").json()["upstream"]["PORT-RTM"],4)
         self.assertEqual(c.get("/api/statistics").json()["active_disruptions"],1)
         submit("The strike at Rotterdam Port ended")
         self.assertEqual(c.get("/api/statistics").json()["exposed_nodes"],0)
         self.assertIsNone(c.get("/api/nodes/MKT-01").json()["disruption_evidence"])
+        self.assertEqual(c.get("/api/nodes/MKT-01").json()["exposure_paths"], [])
         self.assertEqual(c.get("/api/disruptions").json()["total"],2)
         self.assertEqual(len(c.get("/api/news?offset=1&limit=1").json()["items"]),1)
 

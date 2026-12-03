@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import NetworkMap from './NetworkMap'
+import { apiFetch } from './api'
 
 const narrowScreen = window.matchMedia('(max-width: 600px)')
 
@@ -28,7 +29,7 @@ export function useNodeInfo(id, graph) {
     const controller = new AbortController()
     setInfo(null)
     Promise.all(['', '/dependencies'].map(async suffix => {
-      const r = await fetch('/api/nodes/' + encodeURIComponent(id) + suffix, { signal: controller.signal })
+      const r = await apiFetch('/api/nodes/' + encodeURIComponent(id) + suffix, { signal: controller.signal })
       if (!r.ok) throw Error('Could not load facility dependencies.')
       return r.json()
     })).then(([node,deps])=>{

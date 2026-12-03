@@ -4,6 +4,8 @@ import { ArrowRight, Database, Globe2, LayoutDashboard, MapPin, Network, Route, 
 import { GraphExplorer, useNodeInfo } from './GraphExplorer'
 import { riskColors } from './risk'
 import { stages } from './NetworkMap'
+import { apiFetch } from './api'
+import SecCompanyPicker from './SecCompanyPicker'
 import './style.css'
 
 const News = lazy(() => import('./News'))
@@ -81,6 +83,13 @@ function Details({ graph, facility, onSelect, info }) {
       </div>}
       <p>{facility.industry} · {facility.status} · Rule score {facility.risk_score.toFixed(2)}</p>
       {info?.error && <p role="alert">{info.error}</p>}
+      {info?.exposure_paths?.map(path => <details key={path.origin_id} open>
+        <summary>Exposure path from {path.origin_name} ({path.steps.length} {path.steps.length === 1 ? 'hop' : 'hops'})</summary>
+        <ol className="exposure-path">{path.steps.map(step => <li key={step.source + '/' + step.target}>
+          <span>{step.source_name} → {step.target_name}</span>
+          {step.filings?.[0] && <a href={step.filings[0].url} target="_blank" rel="noreferrer">SEC filing · {step.filings[0].date}</a>}
+        </li>)}</ol>
+      </details>)}
       {info?.connected && <><p>Connected facilities: {info.connected.map(n=>n.name+' ('+n.kind+')').join(', ') || 'None'}</p>
       {['upstream','downstream'].map(k=><details key={k}><summary>{k} ({Object.keys(info[k]).length})</summary><p>{Object.keys(info[k]).join(', ') || 'None'}</p></details>)}
       {facility.id === 'PORT-RTM' && <p><a href="https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Ports_Data/FeatureServer/0/query?where=portid%3D%27port1114%27%20AND%20year%3D2025%20AND%20month%3D10%20AND%20day%3D10&outFields=portname%2Cyear%2Cmonth%2Cday%2Cportcalls_container&returnGeometry=false&f=pjson" target="_blank" rel="noreferrer">IMF PortWatch · container calls on 10 Oct 2025</a> · The outbound demo lane is synthetic.</p>}
@@ -159,7 +168,12 @@ function App() {
     async function load() {
       setError('')
       try {
-        const response = await fetch('/api/graph', { signal: controller.signal })
+        const response = await apiFetch('/api/graph', { signal: controller.signal })
+        if (response.status === 404) {
+          const body = await response.json()
+          if (!controller.signal.aborted) setError(body.detail)
+          return
+        }
         if (!response.ok) throw new Error()
         setGraph(await response.json())
       } catch {
@@ -177,7 +191,9 @@ function App() {
       {sec && view === 'overview' ? <p className="subtitle">Disclosed supplier and customer relationships</p>
         : headings[view][1] && <p className="subtitle">{headings[view][1]}</p>}
       </div>{graph && <span className="snapshot"><Database size={14}/>{sec ? 'SEC 10-K data' : graph.source === 'neo4j' ? 'Neo4j demo data' : 'Local demo data'}</span>}</header>
-      {error ? <div className="notice" role="alert">{error} <button onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
+      {sec && (view === 'overview' || view === 'network') && <SecCompanyPicker ticker={graph.focus_ticker}/>}
+      {error ? <div className="notice" role="alert">{error} <button onClick={() => setAttempt(attempt + 1)}>Retry</button>
+        {new URLSearchParams(window.location.search).has('sec_ticker') && <a href={window.location.pathname + window.location.hash}>Open default company</a>}</div>
         : view === 'news' ? <Suspense fallback={<p>Loading news…</p>}><News refreshKey={attempt} onUpdate={()=>setAttempt(v=>v+1)} onAffected={entry=>{
           setReport(entry)
           setSelected(entry.nodes[0])

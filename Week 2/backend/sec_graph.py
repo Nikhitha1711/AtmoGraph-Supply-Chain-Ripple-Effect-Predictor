@@ -3,6 +3,7 @@
 import csv
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -41,7 +42,56 @@ def normalized_name(name):
     return " ".join(words)
 
 
-def load_sec_network(path: Path, ticker: str) -> SecNetwork:
+@dataclass
+class SecSnapshot:
+    names: dict
+    aliases: dict
+    filings: dict
+    neighbors: dict
+    issuers_by_ticker: dict
+    revision: str
+
+    def search(self, query, limit):
+        query = query.casefold().strip()
+        matches = []
+        for ticker, candidates in self.issuers_by_ticker.items():
+            if len(candidates) != 1:
+                continue
+            issuer, = candidates
+            name = self.names[issuer]
+            if query in ticker.casefold() or query in name.casefold():
+                matches.append((ticker.casefold() != query, name.casefold(), ticker, name))
+        return [{"ticker": ticker, "name": name} for _, _, ticker, name in sorted(matches)[:limit]]
+
+    def network(self, ticker: str) -> SecNetwork:
+        anchors = self.issuers_by_ticker.get(ticker.strip().upper(), set())
+        if len(anchors) != 1:
+            raise ValueError(f"Choose a ticker with exactly one issuer CIK in this snapshot ({ticker}).")
+        anchor, = anchors
+        included = {anchor}
+        frontier = {anchor}
+        for _ in range(2):
+            frontier = {neighbor for node in frontier for neighbor in self.neighbors.get(node, [])} - included
+            included.update(frontier)
+        edges = [
+            Relationship(source=source, target=target, filings=sorted(self.filings[source, target].values(),
+                         key=lambda filing: (filing.date, filing.url), reverse=True))
+            for source in sorted(included)
+            for target in sorted(self.neighbors.get(source, set()) & included)
+            if (source, target) in self.filings
+        ]
+        nodes = [
+            Facility(id=key, name=self.names[key], kind="Organization", city="", country="Undisclosed",
+                     industry="Undisclosed", activity="SEC 10-K relationship",
+                     aliases=sorted((self.aliases.get(key, set()) | {normalized_name(self.names[key])})
+                                    - {self.names[key], ""}))
+            for key in sorted(included)
+        ]
+        return SecNetwork(nodes=nodes, edges=edges, focus_id=anchor,
+                          ledger_key=f"{anchor}-{self.revision}")
+
+
+def load_sec_snapshot(path: Path) -> SecSnapshot:
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         if not FIELDS.issubset(reader.fieldnames or []):
@@ -61,11 +111,6 @@ def load_sec_network(path: Path, ticker: str) -> SecNetwork:
         if symbol:
             by_ticker[symbol].add(key)
             by_ticker_and_name[symbol, normalized_name(row["source_name"])].add(key)
-
-    anchors = by_ticker[ticker.strip().upper()]
-    if len(anchors) != 1:
-        raise ValueError(f"Choose a ticker with exactly one issuer CIK in this snapshot ({ticker}).")
-    anchor, = anchors
 
     names = dict(issuers)
     aliases = defaultdict(set)
@@ -96,20 +141,8 @@ def load_sec_network(path: Path, ticker: str) -> SecNetwork:
         neighbors[source].add(target)
         neighbors[target].add(source)
 
-    included = {anchor}
-    frontier = {anchor}
-    for _ in range(2):
-        frontier = {neighbor for node in frontier for neighbor in neighbors[node]} - included
-        included.update(frontier)
-    edges = [
-        Relationship(source=source, target=target, filings=sorted(evidence.values(),
-                     key=lambda filing: (filing.date, filing.url), reverse=True))
-        for (source, target), evidence in sorted(filings.items())
-        if source in included and target in included
-    ]
-    nodes = [Facility(id=key, name=names[key], kind="Organization", city="", country="Undisclosed",
-                      industry="Undisclosed", activity="SEC 10-K relationship",
-                      aliases=sorted((aliases[key] | {normalized_name(names[key])}) - {names[key], ""}))
-             for key in sorted(included)]
-    return SecNetwork(nodes=nodes, edges=edges, focus_id=anchor,
-                      ledger_key=f"{anchor}-{sha256(path.read_bytes()).hexdigest()[:16]}")
+    return SecSnapshot(names, aliases, filings, neighbors, by_ticker, sha256(path.read_bytes()).hexdigest()[:16])
+
+
+def load_sec_network(path: Path, ticker: str) -> SecNetwork:
+    return load_sec_snapshot(path).network(ticker)

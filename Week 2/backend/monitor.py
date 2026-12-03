@@ -12,12 +12,18 @@ from .network import demo_network
 
 
 class Monitor:
-    def __init__(self, driver=None, sec_graph=None):
+    def __init__(self, driver=None, sec_graph=None, isolate_ledger=False):
         self.driver = driver
         self.local_graph = sec_graph if sec_graph is not None else (demo_network() if not driver else None)
         if not driver:
             filename = f"news-{sec_graph.ledger_key}.sqlite3" if sec_graph is not None else "news.sqlite3"
-            self.path = Path(os.getenv("ATMOGRAPH_LEDGER") or Path(__file__).with_name(".local") / filename)
+            configured = os.getenv("ATMOGRAPH_LEDGER")
+            if configured:
+                self.path = Path(configured)
+                if isolate_ledger:
+                    self.path = self.path.with_name(filename)
+            else:
+                self.path = Path(__file__).with_name(".local") / filename
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(self.path)) as db:
                 db.execute("CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")

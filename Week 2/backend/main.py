@@ -3,6 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -15,18 +16,31 @@ from .api import poll, router
 from .database import configure, database_name, open_driver, read_network
 from .monitor import Monitor
 from .network import FacilityIdentity, Lane, load_sample
-from .sec_graph import DEFAULT_CSV, load_sec_network
+from .sec_graph import DEFAULT_CSV, load_sec_snapshot
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.source = configure()
     app.state.driver = open_driver() if app.state.source == "neo4j" else None
-    graph = None
+    app.state.sec_snapshot = None
+    app.state.sec_ticker = None
+    app.state.sec_monitor = None
     if app.state.source == "sec":
         path = Path(os.getenv("ATMOGRAPH_SEC_CSV") or DEFAULT_CSV)
-        graph = load_sec_network(path, os.getenv("ATMOGRAPH_SEC_TICKER", "LAC"))
-    app.state.monitor = Monitor(app.state.driver, sec_graph=graph)
+        snapshot = load_sec_snapshot(path)
+        ticker = os.getenv("ATMOGRAPH_SEC_TICKER", "LAC").strip().upper()
+        app.state.sec_snapshot = snapshot
+        app.state.sec_ticker = ticker
+        app.state.monitor = Monitor(sec_graph=snapshot.network(ticker))
+
+        @lru_cache(maxsize=16)
+        def sec_monitor(symbol):
+            return Monitor(sec_graph=snapshot.network(symbol), isolate_ledger=True)
+
+        app.state.sec_monitor = sec_monitor
+    else:
+        app.state.monitor = Monitor(app.state.driver)
     stop = asyncio.Event()
     interval = int(os.getenv("GDELT_INTERVAL_SECONDS", "0"))
     if interval and interval < 60:

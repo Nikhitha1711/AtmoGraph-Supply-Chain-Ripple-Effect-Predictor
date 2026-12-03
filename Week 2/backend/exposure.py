@@ -25,6 +25,37 @@ def reachable(neighbors, origin):
     return distances
 
 
+def exposure_paths(graph, target, origins):
+    """Return one shortest directed route from each active upstream origin."""
+    if not origins:
+        return []
+    incoming = adjacency(graph, reverse=True)
+    next_hop = {target: None}
+    queue = deque([target])
+    while queue:
+        node = queue.popleft()
+        for upstream in sorted(incoming[node]):
+            if upstream not in next_hop:
+                next_hop[upstream] = node
+                queue.append(upstream)
+    lanes = {(edge.source, edge.target): edge for edge in graph.edges}
+    names = {node.id: node.name for node in graph.nodes}
+    paths = []
+    for origin in origins:
+        if origin not in next_hop or origin == target:
+            continue
+        steps = []
+        node = origin
+        while node != target:
+            downstream = next_hop[node]
+            edge = lanes[node, downstream]
+            steps.append({"source_name": names[node], "target_name": names[downstream],
+                          **edge.model_dump(mode="json")})
+            node = downstream
+        paths.append({"origin_id": origin, "origin_name": names[origin], "steps": steps})
+    return paths
+
+
 def project(graph, reports):
     active = {}
     for report in sorted(reports, key=lambda r: (r["event_at"] or r["observed_at"] or r["processed_at"], r["processed_at"])):
