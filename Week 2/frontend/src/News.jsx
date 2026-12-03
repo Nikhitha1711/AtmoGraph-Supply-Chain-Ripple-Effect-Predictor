@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { apiFetch } from './api'
 
 async function request(path, options) {
-  const response = await fetch(path, options)
+  const response = await apiFetch(path, options)
   const body = await response.json()
   if (!response.ok) throw Error(typeof body.detail === 'string' ? body.detail : 'Check the article fields.')
   return body

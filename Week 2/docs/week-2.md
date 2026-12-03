@@ -150,4 +150,17 @@ ORDER BY e.processed_at DESC
 - [ ] Verify the team’s encrypted Aura connection with its private credentials.
 - [ ] Add independently labelled publisher text for external evaluation.
 
+### Week 3 prediction data
+
+Start with **late delivery in calendar days** as the first supervised target. For each completed shipment, calculate `max(0, actual_delivery_date - scheduled_delivery_date)` using the scheduled date recorded before the disruption. Keep a separate record of cancelled and still-open shipments so they can be handled explicitly during evaluation.
+
+| Input | Minimum fields |
+| --- | --- |
+| Shipment outcomes | Stable shipment key, origin and destination facility IDs, scheduled delivery date, actual delivery date, and shipment status |
+| Disruption events | Stable event key, affected facility ID, event start or observation timestamp, category, and source |
+| Network snapshot | Stable facility or company IDs, directed edges, and the date when each relationship was available to the system |
+| Identity crosswalk | Facility-to-company keys and provenance where shipments must join a company graph |
+
+First audit join coverage and missing dates. Split train and evaluation records by time and keep each disruption's related shipments in the same split. Use a historical median delay baseline calculated from the training period and track mean absolute error on later shipments. Use only information available at the prediction cutoff, especially for graph snapshots and event attributes. The SAMPOQ disclosure graph can supply relationship features. Actual late-delivery outcomes and a facility-level crosswalk are still required before training.
+
 GDELT can rate-limit or time out. Live metadata supplies headline-level evidence. Current risk uses one slot per facility/category, so simultaneous independent events of the same category need finer event identity before operational use. Full-history replay and in-memory pagination suit the prototype workload. Sustained ingestion will need incremental aggregation and database-side pagination. Large-graph timings apply to the tested samples and workstation.

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 class FacilityIdentity(BaseModel):
     id: str
     name: str
-    kind: Literal["Supplier", "Factory", "Hub", "Market", "Port"]
+    kind: Literal["Supplier", "Factory", "Hub", "Market", "Port", "Organization"]
     city: str
     country: str
     activity: str

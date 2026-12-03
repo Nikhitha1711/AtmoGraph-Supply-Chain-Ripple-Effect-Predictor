@@ -20,7 +20,7 @@ function FacilityNode({ data }) {
     style={{ '--accent': riskColors[data.status] || riskColors.normal }}>
     <Handle type="target" position={Position.Left} />
     <span className="node-icon"><Icon size={23} /></span>
-    <div><strong>{data.name}</strong><small>{data.city} · {data.status}</small></div>
+    <div><strong>{data.name}</strong><small>{data.city ? data.city + ' · ' : ''}{data.status}</small></div>
     <Handle type="source" position={Position.Right} />
   </div>
 }

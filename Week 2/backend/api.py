@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from .analysis import Article, RULES
-from .exposure import adjacency, project, reachable
+from .exposure import adjacency, exposure_paths, project, reachable
 from .gdelt import FeedError, fetch
 from .monitor import is_event
 
@@ -15,8 +15,27 @@ router = APIRouter(prefix="/api")
 log = logging.getLogger("uvicorn.error")
 
 
+def monitor_for(request):
+    state = request.app.state
+    ticker = request.query_params.get("sec_ticker", "").strip().upper()
+    if state.sec_snapshot is None or not ticker or ticker == state.sec_ticker:
+        return state.monitor
+    try:
+        return state.sec_monitor(ticker)
+    except ValueError:
+        raise HTTPException(404, "Ticker is unavailable or ambiguous in the SEC snapshot.") from None
+
+
+@router.get("/sec/companies")
+def sec_companies(request: Request, q: str = Query("", max_length=100), limit: int = Query(12, ge=1, le=25)):
+    snapshot = request.app.state.sec_snapshot
+    if snapshot is None:
+        raise HTTPException(404, "Company search is available in SEC mode.")
+    return snapshot.search(q, limit)
+
+
 def snapshot(request):
-    graph, reports = request.app.state.monitor.snapshot()
+    graph, reports = monitor_for(request).snapshot()
     states, active = project(graph, reports)
     return graph, reports, states, active
 
@@ -31,9 +50,14 @@ def statistics(graph, reports, states, active):
 @router.get("/graph")
 def graph_data(request: Request):
     graph, reports, states, active = snapshot(request)
-    return {"nodes": [dict(n.model_dump(), **states[n.id]) for n in graph.nodes],
+    result = {"nodes": [dict(n.model_dump(), **states[n.id]) for n in graph.nodes],
             "edges": [e.model_dump() for e in graph.edges], "source": request.app.state.source,
             "statistics": statistics(graph, reports, states, active)}
+    if result["source"] == "sec":
+        ticker = request.query_params.get("sec_ticker", "").strip().upper()
+        result.update(dataset_url=graph.dataset_url, focus_id=graph.focus_id,
+                      focus_ticker=ticker or request.app.state.sec_ticker)
+    return result
 
 
 @router.get("/statistics")
@@ -43,7 +67,7 @@ def stats(request: Request):
 
 @router.get("/nodes/{node_id}/dependencies")
 def dependencies(request: Request, node_id: str):
-    graph, _ = request.app.state.monitor.snapshot()
+    graph, _ = monitor_for(request).snapshot()
     if not any(n.id == node_id for n in graph.nodes):
         raise HTTPException(404, "Unknown facility ID.")
     return {"upstream": reachable(adjacency(graph, reverse=True), node_id),
@@ -69,26 +93,27 @@ def details(request: Request, node_id: str):
     evidence = direct or next((report for report in reports if report["id"] in evidence_ids), None)
     return {**node.model_dump(), **state, "industry_context":context,
             "disruption_evidence": evidence,
+            "exposure_paths": exposure_paths(graph, node_id, state["exposed_by"]),
             "connected": [n.model_dump() for n in graph.nodes if n.id in neighbors],
             "recent": [r for r in reports if any(m["node_id"] == node_id for m in r["matches"])][:5]}
 
 
 @router.get("/news")
 def news(request: Request, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
-    _, rows = request.app.state.monitor.snapshot()
+    _, rows = monitor_for(request).snapshot()
     return {"total": len(rows), "items": rows[offset:offset+limit]}
 
 
 @router.get("/disruptions")
 def disruptions(request: Request, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
-    _, reports = request.app.state.monitor.snapshot()
+    _, reports = monitor_for(request).snapshot()
     rows = [r for r in reports if is_event(r)]
     return {"total": len(rows), "items": rows[offset:offset+limit]}
 
 
 @router.get("/disruptions/{event_id}")
 def event(request: Request, event_id: str):
-    _, reports = request.app.state.monitor.snapshot()
+    _, reports = monitor_for(request).snapshot()
     for report in reports:
         if report["id"] == event_id and is_event(report):
             return report
@@ -97,7 +122,7 @@ def event(request: Request, event_id: str):
 
 @router.post("/news/analyze")
 def manual(request: Request, article: Article):
-    result = request.app.state.monitor.ingest(article)
+    result = monitor_for(request).ingest(article)
     log.info("Analyzed article %s duplicate=%s", result["id"][:12], result["duplicate"])
     return result
 
@@ -113,7 +138,7 @@ def ingest_feed(monitor):
 @router.post("/news/fetch")
 def refresh(request: Request):
     try:
-        return ingest_feed(request.app.state.monitor)
+        return ingest_feed(monitor_for(request))
     except FeedError as exc:
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
         raise HTTPException(exc.status, str(exc), headers=headers) from None

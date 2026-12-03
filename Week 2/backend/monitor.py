@@ -12,10 +12,18 @@ from .network import demo_network
 
 
 class Monitor:
-    def __init__(self, driver=None):
+    def __init__(self, driver=None, sec_graph=None, isolate_ledger=False):
         self.driver = driver
+        self.local_graph = sec_graph if sec_graph is not None else (demo_network() if not driver else None)
         if not driver:
-            self.path = Path(os.getenv("ATMOGRAPH_LEDGER") or Path(__file__).with_name(".local") / "news.sqlite3")
+            filename = f"news-{sec_graph.ledger_key}.sqlite3" if sec_graph is not None else "news.sqlite3"
+            configured = os.getenv("ATMOGRAPH_LEDGER")
+            if configured:
+                self.path = Path(configured)
+                if isolate_ledger:
+                    self.path = self.path.with_name(filename)
+            else:
+                self.path = Path(__file__).with_name(".local") / filename
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(self.path)) as db:
                 db.execute("CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
@@ -26,7 +34,7 @@ class Monitor:
             with self.driver.session(database=database_name()) as session:
                 return session.execute_read(lambda tx: (read_network(tx), self.history(tx)))
         with closing(sqlite3.connect(self.path)) as db:
-            return demo_network(), [json.loads(r[0]) for r in db.execute("SELECT payload FROM news ORDER BY rowid DESC")]
+            return self.local_graph, [json.loads(r[0]) for r in db.execute("SELECT payload FROM news ORDER BY rowid DESC")]
 
     @staticmethod
     def history(tx):
